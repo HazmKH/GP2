@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="en">
+	<head>
+		<meta charset="UTF-8" />
+		<meta name="viewport" content="width=device-width, initial-scale=1" />
+		<title>Messages</title>
+		<link rel="stylesheet" href="/styles.css" />
+		<link rel="stylesheet" href="/messages.css" />
+		<script src="/messaging.js" defer></script>
+	</head>
+	<body class="msg-body">
+		<div class="msg-shell">
+			<header class="msg-top">
+				<div class="msg-brand">
+					<a href="/feed.html" class="back-link" aria-label="Back to feed">&larr;</a>
+					<div>
+						<h1>Messages</h1>
+						<p class="msg-subtitle">Stored on this device, encrypted in transit.</p>
+					</div>
+				</div>
+				<div class="msg-top-actions">
+					<span id="sync-status" class="sync-status" role="status">Starting…</span>
+					<button type="button" class="msg-action" id="backup-btn" title="Download a local backup">Back up</button>
+					<button type="button" class="msg-action" id="restore-btn" title="Restore a local backup">Restore</button>
+					<input type="file" id="restore-file" accept="application/json,.json" hidden />
+					<span class="user-chip" id="user-chip"></span>
+				</div>
+			</header>
+
+			<div id="banner" class="msg-banner" role="alert" hidden></div>
+
+			<main class="msg-main">
+				<aside class="msg-sidebar">
+					<form id="new-chat-form" class="new-chat" novalidate>
+						<label for="new-chat-username">Start a chat</label>
+						<div class="new-chat-row">
+							<input id="new-chat-username" type="text" placeholder="username" autocomplete="off" spellcheck="false" autocapitalize="none" />
+							<button type="submit" class="msg-action primary">Open</button>
+						</div>
+						<p class="field-error" id="new-chat-error" aria-live="polite"></p>
+					</form>
+
+					<div class="conversation-heading">
+						<span>Conversations</span>
+						<span id="conversation-count" class="muted"></span>
+					</div>
+					<div id="conversation-list" class="conversation-list" role="list"></div>
+
+					<p class="local-note">
+						<span class="lock" aria-hidden="true">&#128274;</span>
+						Your messages are saved in this browser's local database. The server only
+						holds an encrypted copy until the other person receives it.
+					</p>
+				</aside>
+
+				<section class="msg-thread-pane">
+					<div id="thread-header" class="thread-header" hidden></div>
+
+					<div id="thread" class="thread" role="log" aria-label="Message history" aria-live="polite">
+						<div class="thread-empty" id="thread-empty">
+							<p>Select a conversation on the left, or start a new one.</p>
+						</div>
+					</div>
+
+					<form id="composer" class="msg-composer" novalidate hidden>
+						<textarea id="msg-input" rows="2" maxlength="4000" placeholder="Write a message…"></textarea>
+						<div class="composer-row">
+							<span class="muted"><span id="char-count">4000</span> characters left</span>
+							<button type="submit" class="msg-action primary send-btn" id="send-btn">Send</button>
+						</div>
+						<div id="composer-error" class="message error" role="alert" hidden></div>
+					</form>
+				</section>
+			</main>
+
+			<footer class="msg-footer">
+				<span>Back up your data regularly &mdash; clearing browser data also removes your encryption key.</span>
+			</footer>
+		</div>
+	</body>
+</html>

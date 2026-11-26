@@ -1,0 +1,174 @@
+<!DOCTYPE html>
+<html lang="en">
+	<head>
+		<meta charset="UTF-8" />
+		<meta name="viewport" content="width=device-width, initial-scale=1" />
+		<title>Create account</title>
+		<link rel="stylesheet" href="/styles.css" />
+	</head>
+	<body>
+		<main class="card">
+			<h1>Create account</h1>
+			<p class="subtitle">Pick a username and password to get started.</p>
+
+			<form id="register-form" novalidate>
+				<div class="field">
+					<label for="username">Username</label>
+					<input id="username" name="username" type="text" autocomplete="username" autocapitalize="none" spellcheck="false" required />
+					<p class="field-error" id="username-error" aria-live="polite"></p>
+				</div>
+
+				<div class="field">
+					<label for="password">Password</label>
+					<div class="input-wrap">
+						<input id="password" name="password" type="password" autocomplete="new-password" required />
+						<button type="button" class="toggle" data-target="password" aria-label="Show password">Show</button>
+					</div>
+					<p class="hint">At least 8 characters.</p>
+					<p class="field-error" id="password-error" aria-live="polite"></p>
+				</div>
+
+				<div class="field">
+					<label for="confirm">Confirm password</label>
+					<div class="input-wrap">
+						<input id="confirm" name="confirm" type="password" autocomplete="new-password" required />
+						<button type="button" class="toggle" data-target="confirm" aria-label="Show password">Show</button>
+					</div>
+					<p class="field-error" id="confirm-error" aria-live="polite"></p>
+				</div>
+
+				<button type="submit" class="submit" id="submit-btn">Register</button>
+				<div id="message" class="message" role="status" hidden></div>
+			</form>
+
+			<p class="auth-switch">Already have an account? <a href="/login.html">Log in</a></p>
+		</main>
+
+		<script>
+			const form = document.getElementById('register-form');
+			const submitBtn = document.getElementById('submit-btn');
+			const messageBox = document.getElementById('message');
+
+			const fields = {
+				username: document.getElementById('username'),
+				password: document.getElementById('password'),
+				confirm: document.getElementById('confirm'),
+			};
+
+			// Same rules as POST /api/register on the server.
+			const MIN_USERNAME = 3;
+			const MIN_PASSWORD = 8;
+
+			function setFieldError(name, text) {
+				document.getElementById(name + '-error').textContent = text;
+				fields[name].setAttribute('aria-invalid', text ? 'true' : 'false');
+			}
+
+			function showMessage(text, type) {
+				messageBox.textContent = text;
+				messageBox.className = 'message ' + type;
+				messageBox.hidden = false;
+			}
+
+			function hideMessage() {
+				messageBox.hidden = true;
+			}
+
+			function validate() {
+				const username = fields.username.value.trim();
+				const password = fields.password.value;
+				const confirm = fields.confirm.value;
+				let ok = true;
+
+				if (username.length < MIN_USERNAME) {
+					setFieldError('username', 'Username must be at least ' + MIN_USERNAME + ' characters.');
+					ok = false;
+				} else {
+					setFieldError('username', '');
+				}
+
+				if (password.length < MIN_PASSWORD) {
+					setFieldError('password', 'Password must be at least ' + MIN_PASSWORD + ' characters.');
+					ok = false;
+				} else {
+					setFieldError('password', '');
+				}
+
+				if (confirm !== password) {
+					setFieldError('confirm', 'Passwords do not match.');
+					ok = false;
+				} else {
+					setFieldError('confirm', '');
+				}
+
+				return ok;
+			}
+
+			// Show / hide password buttons
+			document.querySelectorAll('.toggle').forEach((btn) => {
+				btn.addEventListener('click', () => {
+					const input = document.getElementById(btn.dataset.target);
+					const showing = input.type === 'text';
+					input.type = showing ? 'password' : 'text';
+					btn.textContent = showing ? 'Show' : 'Hide';
+					btn.setAttribute('aria-label', showing ? 'Show password' : 'Hide password');
+				});
+			});
+
+			form.addEventListener('submit', async (event) => {
+				event.preventDefault();
+				hideMessage();
+
+				if (!validate()) return;
+
+				submitBtn.disabled = true;
+				submitBtn.textContent = 'Creating account...';
+
+				try {
+					const response = await fetch('/api/register', {
+						method: 'POST',
+						headers: { 'Content-Type': 'application/json' },
+						body: JSON.stringify({
+							username: fields.username.value.trim(),
+							password: fields.password.value,
+						}),
+					});
+
+					let data = null;
+					try {
+						data = await response.json();
+					} catch {
+						// Non-JSON response; handled below.
+					}
+
+					if (response.ok && data && data.success) {
+						showMessage('Account created successfully.', 'success');
+						form.reset();
+						if (data.userId) {
+							localStorage.setItem("userId", String(data.userId));
+						}
+						if (data.username) {
+							localStorage.setItem("username", data.username);
+						}
+						setTimeout(() => { location.href = "/feed.html"; }, 500);
+						return;
+					}
+
+					if (response.status === 409) {
+						setFieldError('username', 'That username is already taken.');
+						fields.username.focus();
+					} else if (response.status === 400 && data && data.error) {
+						showMessage(data.error, 'error');
+					} else {
+						showMessage('Something went wrong. Please try again later.', 'error');
+					}
+				} catch {
+					showMessage('Could not reach the server. Check your connection and try again.', 'error');
+				} finally {
+					submitBtn.disabled = false;
+					submitBtn.textContent = 'Register';
+				}
+			});
+		</script>
+	</body>
+</html>

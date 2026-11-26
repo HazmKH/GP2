@@ -1,0 +1,150 @@
+<!DOCTYPE html>
+<html lang="en">
+	<head>
+		<meta charset="UTF-8" />
+		<meta name="viewport" content="width=device-width, initial-scale=1" />
+		<title>Log in</title>
+		<link rel="stylesheet" href="/styles.css" />
+	</head>
+	<body>
+		<main class="card">
+			<h1>Welcome back</h1>
+			<p class="subtitle">Log in with your username and password.</p>
+
+			<form id="login-form" novalidate>
+				<div class="field">
+					<label for="username">Username</label>
+					<input id="username" name="username" type="text" autocomplete="username" autocapitalize="none" spellcheck="false" required />
+					<p class="field-error" id="username-error" aria-live="polite"></p>
+				</div>
+
+				<div class="field">
+					<label for="password">Password</label>
+					<div class="input-wrap">
+						<input id="password" name="password" type="password" autocomplete="current-password" required />
+						<button type="button" class="toggle" data-target="password" aria-label="Show password">Show</button>
+					</div>
+					<p class="field-error" id="password-error" aria-live="polite"></p>
+				</div>
+
+				<button type="submit" class="submit" id="submit-btn">Log in</button>
+				<div id="message" class="message" role="status" hidden></div>
+			</form>
+
+			<p class="auth-switch">Don't have an account? <a href="/">Create one</a></p>
+		</main>
+
+		<script>
+			const form = document.getElementById('login-form');
+			const submitBtn = document.getElementById('submit-btn');
+			const messageBox = document.getElementById('message');
+
+			const fields = {
+				username: document.getElementById('username'),
+				password: document.getElementById('password'),
+			};
+
+			function setFieldError(name, text) {
+				document.getElementById(name + '-error').textContent = text;
+				fields[name].setAttribute('aria-invalid', text ? 'true' : 'false');
+			}
+
+			function showMessage(text, type) {
+				messageBox.textContent = text;
+				messageBox.className = 'message ' + type;
+				messageBox.hidden = false;
+			}
+
+			function hideMessage() {
+				messageBox.hidden = true;
+			}
+
+			function validate() {
+				const username = fields.username.value.trim();
+				const password = fields.password.value;
+				let ok = true;
+
+				if (username.length === 0) {
+					setFieldError('username', 'Username is required.');
+					ok = false;
+				} else {
+					setFieldError('username', '');
+				}
+
+				if (password.length === 0) {
+					setFieldError('password', 'Password is required.');
+					ok = false;
+				} else {
+					setFieldError('password', '');
+				}
+
+				return ok;
+			}
+
+			// Show / hide password button
+			document.querySelectorAll('.toggle').forEach((btn) => {
+				btn.addEventListener('click', () => {
+					const input = document.getElementById(btn.dataset.target);
+					const showing = input.type === 'text';
+					input.type = showing ? 'password' : 'text';
+					btn.textContent = showing ? 'Show' : 'Hide';
+					btn.setAttribute('aria-label', showing ? 'Show password' : 'Hide password');
+				});
+			});
+
+			form.addEventListener('submit', async (event) => {
+				event.preventDefault();
+				hideMessage();
+
+				if (!validate()) return;
+
+				submitBtn.disabled = true;
+				submitBtn.textContent = 'Logging in...';
+
+				try {
+					const response = await fetch('/api/login', {
+						method: 'POST',
+						headers: { 'Content-Type': 'application/json' },
+						body: JSON.stringify({
+							username: fields.username.value.trim(),
+							password: fields.password.value,
+						}),
+					});
+
+					let data = null;
+					try {
+						data = await response.json();
+					} catch {
+						// Non-JSON response; handled below.
+					}
+
+					if (response.ok && data && data.success) {
+						showMessage('Logged in successfully.', 'success');
+						form.reset();
+						if (data.userId) {
+							localStorage.setItem("userId", String(data.userId));
+						}
+						if (data.username) {
+							localStorage.setItem("username", data.username);
+						}
+						setTimeout(() => { location.href = "/feed.html"; }, 500);
+						return;
+					}
+
+					if (response.status === 409) {
+						showMessage((data && data.error) || 'Wrong username or password.', 'error');
+					} else if (response.status === 400 && data && data.error) {
+						showMessage(data.error, 'error');
+					} else {
+						showMessage('Something went wrong. Please try again later.', 'error');
+					}
+				} catch {
+					showMessage('Could not reach the server. Check your connection and try again.', 'error');
+				} finally {
+					submitBtn.disabled = false;
+					submitBtn.textContent = 'Log in';
+				}
+			});
+		</script>
+	</body>
+</html>

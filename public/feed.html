@@ -1,0 +1,571 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+	<meta charset="UTF-8" />
+	<meta name="viewport" content="width=device-width, initial-scale=1" />
+	<title>Feed</title>
+	<link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+	<main class="card feed-card">
+		<header class="feed-header">
+			<h1>Feed</h1>
+			<div class="feed-nav">
+				<a class="nav-link" href="/messages.html">Messages</a>
+				<div class="user-menu">
+					<button class="user-btn" id="user-btn" aria-haspopup="true" aria-expanded="false">
+						<span id="username-label"></span>
+						<svg class="caret" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2">
+							<polyline points="6 9 12 15 18 9"></polyline>
+						</svg>
+					</button>
+					<div class="dropdown" id="user-dropdown" hidden>
+						<button type="button" class="menu-item" data-action="logout">Log out</button>
+						<button type="button" class="menu-item danger" data-action="delete">Delete account</button>
+					</div>
+				</div>
+			</div>
+		</header>
+
+		<!-- Post composer -->
+		<form id="composer" class="composer" novalidate>
+			<div class="composer-tabs" role="tablist">
+				<button
+					type="button"
+					class="tab active"
+					id="tab-text"
+					data-mode="text"
+					role="tab"
+					aria-selected="true"
+				>Text</button>
+				<button
+					type="button"
+					class="tab"
+					id="tab-media"
+					data-mode="media"
+					role="tab"
+					aria-selected="false"
+				>Media</button>
+			</div>
+
+			<div id="text-pane">
+				<textarea
+					id="post-text"
+					name="body"
+					placeholder="What's on your mind?"
+					rows="3"
+					maxlength="5000"
+				></textarea>
+				<div class="char-count">
+					<span id="char-remaining">5000</span> remaining
+				</div>
+			</div>
+
+			<div id="media-pane" hidden>
+				<label class="media-drop" for="media-input">
+					<svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="2">
+						<rect x="3" y="3" width="18" height="18" rx="2" ry="2"></rect>
+						<circle cx="8.5" cy="8.5" r="1.5"></circle>
+						<polyline points="21 15 16 10 5 21"></polyline>
+					</svg>
+					<span id="media-prompt">Choose an image or video</span>
+				</label>
+				<input
+					id="media-input"
+					type="file"
+					accept="image/*,video/*"
+					hidden
+				/>
+				<span id="media-preview" class="media-preview" hidden></span>
+			</div>
+
+			<div class="composer-bar">
+				<button type="submit" class="submit" id="post-btn">Post</button>
+			</div>
+			<div id="composer-message" class="message" role="status" hidden></div>
+		</form>
+
+		<!-- Filter bar -->
+		<div class="filter-bar" role="tablist">
+			<button type="button" class="filter-btn active" data-filter="all" role="tab" aria-selected="true">All</button>
+			<button type="button" class="filter-btn" data-filter="text" role="tab" aria-selected="false">Text</button>
+			<button type="button" class="filter-btn" data-filter="image" role="tab" aria-selected="false">Images</button>
+			<button type="button" class="filter-btn" data-filter="video" role="tab" aria-selected="false">Videos</button>
+		</div>
+
+		<!-- Feed list -->
+		<ul id="feed" class="feed-list" role="feed"></ul>
+
+		<div id="load-more" class="load-more" hidden>
+			<button type="button" class="submit" id="load-more-btn">Load more</button>
+		</div>
+
+		<div id="empty-state" class="empty-state" hidden>
+			<p>No posts yet. Be the first to post!</p>
+		</div>
+	</main>
+
+	<!-- Delete account modal -->
+	<div class="modal-backdrop" id="delete-modal" hidden>
+		<div class="modal" role="dialog" aria-modal="true" aria-labelledby="delete-title">
+			<h2 id="delete-title">Delete account</h2>
+			<p class="modal-text">
+				This permanently deletes <strong id="delete-username"></strong> and all of its posts. This cannot be undone.
+			</p>
+			<div class="field">
+				<label for="delete-password">Enter your password to confirm</label>
+				<input id="delete-password" type="password" autocomplete="current-password" />
+				<p class="field-error" id="delete-error" aria-live="polite"></p>
+			</div>
+			<div class="modal-actions">
+				<button type="button" class="submit ghost" id="delete-cancel">Cancel</button>
+				<button type="button" class="submit danger" id="delete-confirm">Delete account</button>
+			</div>
+		</div>
+	</div>
+
+	<script>
+		const FEED_ENDPOINT = "/api/posts";
+		const MEDIA_ENDPOINT = "/api/upload";
+		const POST_ENDPOINT = "/api/posts";
+		const MAX_POST_LENGTH = 1000;
+
+		// ---- small utils ----
+		function showMessage(el, text, type) {
+			el.textContent = text;
+			el.className = "message " + type;
+			el.hidden = false;
+		}
+		function hideMessage(el) { el.hidden = true; }
+
+		// base64url encode/decode (cursor)
+		function b64uEnc(obj) {
+			return btoa(JSON.stringify(obj))
+				.replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+		}
+		function b64uDec(str) {
+			try {
+				let s = str.replace(/-/g, "+").replace(/_/g, "/");
+				while (s.length % 4) s += "=";
+				return JSON.parse(atob(s));
+			} catch { return null; }
+		}
+
+		// ---- state ----
+		let cursor = null;
+		let isLoading = false;
+		let mediaFile = null;
+		let activeMode = "text";
+		let activeFilter = "all";
+		const currentUserId = Number(localStorage.getItem("userId") || "0");
+
+		// ---- elements ----
+		const feedEl = document.getElementById("feed");
+		const loadMoreEl = document.getElementById("load-more");
+		const loadMoreBtn = document.getElementById("load-more-btn");
+		const emptyStateEl = document.getElementById("empty-state");
+		const composerForm = document.getElementById("composer");
+		const postTextEl = document.getElementById("post-text");
+		const mediaInputEl = document.getElementById("media-input");
+		const mediaPreviewEl = document.getElementById("media-preview");
+		const charRemainingEl = document.getElementById("char-remaining");
+		const postBtn = document.getElementById("post-btn");
+		const composerMsgEl = document.getElementById("composer-message");
+		const userBtn = document.getElementById("user-btn");
+		const userDropdown = document.getElementById("user-dropdown");
+		const usernameLabel = document.getElementById("username-label");
+		const deleteModal = document.getElementById("delete-modal");
+		const deleteUsernameEl = document.getElementById("delete-username");
+		const deletePasswordEl = document.getElementById("delete-password");
+		const deleteErrorEl = document.getElementById("delete-error");
+		const tabText = document.getElementById("tab-text");
+		const tabMedia = document.getElementById("tab-media");
+		const textPane = document.getElementById("text-pane");
+		const mediaPane = document.getElementById("media-pane");
+		const mediaPromptEl = document.getElementById("media-prompt");
+		const filterBtns = Array.from(document.querySelectorAll(".filter-btn"));
+
+		// ---- mode switching ----
+		function setMode(mode) {
+			activeMode = mode;
+			tabText.classList.toggle("active", mode === "text");
+			tabMedia.classList.toggle("active", mode === "media");
+			tabText.setAttribute("aria-selected", mode === "text" ? "true" : "false");
+			tabMedia.setAttribute("aria-selected", mode === "media" ? "true" : "false");
+			textPane.hidden = mode !== "text";
+			mediaPane.hidden = mode !== "media";
+			hideMessage(composerMsgEl);
+		}
+
+		tabText.addEventListener("click", () => setMode("text"));
+		tabMedia.addEventListener("click", () => setMode("media"));
+
+		// ---- filter bar ----
+		filterBtns.forEach((btn) => {
+			btn.addEventListener("click", () => {
+				activeFilter = btn.dataset.filter;
+				filterBtns.forEach((b) => {
+					const on = b === btn;
+					b.classList.toggle("active", on);
+					b.setAttribute("aria-selected", on ? "true" : "false");
+				});
+				loadFeed(true);
+			});
+		});
+
+		// ---- char count + auto-resize ----
+		function autoResizeTextarea() {
+			postTextEl.style.height = "auto";
+			postTextEl.style.height = Math.min(postTextEl.scrollHeight, 400) + "px";
+		}
+		postTextEl.addEventListener("input", () => {
+			const len = postTextEl.value.length;
+			charRemainingEl.textContent = Math.max(0, MAX_POST_LENGTH - len);
+			if (len > MAX_POST_LENGTH) charRemainingEl.style.color = "var(--error-text)";
+			else charRemainingEl.style.color = "";
+			autoResizeTextarea();
+		});
+		autoResizeTextarea();
+
+		// ---- media file preview ----
+		mediaInputEl.addEventListener("change", () => {
+			mediaFile = mediaInputEl.files[0] || null;
+			if (mediaFile) {
+				mediaPreviewEl.textContent = mediaFile.name + " (" + (mediaFile.size / 1024).toFixed(1) + " KB)";
+				mediaPreviewEl.hidden = false;
+				mediaPromptEl.textContent = "Change file";
+			} else {
+				mediaPreviewEl.hidden = true;
+				mediaPromptEl.textContent = "Choose an image or video";
+			}
+		});
+
+		// ---- composer submit ----
+		composerForm.addEventListener("submit", async (e) => {
+			e.preventDefault();
+			hideMessage(composerMsgEl);
+
+			if (activeMode === "media") {
+				if (!mediaFile) {
+					showMessage(composerMsgEl, "Choose an image or video to upload.", "error");
+					return;
+				}
+				postBtn.disabled = true;
+				postBtn.textContent = "Uploading...";
+				try {
+					await uploadMedia(mediaFile);
+				} catch (err) {
+					showMessage(composerMsgEl, err.message || "Could not upload. Try again.", "error");
+					postBtn.disabled = false;
+					postBtn.textContent = "Post";
+					return;
+				}
+				resetComposer();
+				showMessage(composerMsgEl, "Posted!", "success");
+				setTimeout(() => hideMessage(composerMsgEl), 1500);
+				await loadFeed(true);
+				postBtn.disabled = false;
+				postBtn.textContent = "Post";
+				return;
+			}
+
+			const body = postTextEl.value.trim();
+			if (!body) {
+				showMessage(composerMsgEl, "Write something to post.", "error");
+				return;
+			}
+			if (body.length > MAX_POST_LENGTH) {
+				showMessage(composerMsgEl, "Text must be at most " + MAX_POST_LENGTH + " characters.", "error");
+				return;
+			}
+
+			postBtn.disabled = true;
+			postBtn.textContent = "Posting...";
+			try {
+				await postText(body);
+			} catch (err) {
+				showMessage(composerMsgEl, err.message || "Could not post. Try again.", "error");
+				postBtn.disabled = false;
+				postBtn.textContent = "Post";
+				return;
+			}
+			resetComposer();
+			showMessage(composerMsgEl, "Posted!", "success");
+			setTimeout(() => hideMessage(composerMsgEl), 1500);
+			await loadFeed(true);
+			postBtn.disabled = false;
+			postBtn.textContent = "Post";
+		});
+
+		function resetComposer() {
+			composerForm.reset();
+			mediaFile = null;
+			mediaPreviewEl.hidden = true;
+			mediaPromptEl.textContent = "Choose an image or video";
+			charRemainingEl.textContent = MAX_POST_LENGTH;
+		}
+
+		async function uploadMedia(file) {
+			const res = await fetch(MEDIA_ENDPOINT, {
+				method: "POST",
+				headers: { "Content-Type": file.type },
+				body: file,
+			});
+			const data = await res.json();
+			if (!res.ok) throw new Error(data.error || "Upload failed");
+		}
+
+		async function postText(body) {
+			const res = await fetch(POST_ENDPOINT, {
+				method: "POST",
+				headers: { "Content-Type": "application/json" },
+				body: JSON.stringify({ body }),
+			});
+			const data = await res.json();
+			if (!res.ok) throw new Error(data.error || "Post failed");
+		}
+
+		// ---- feed loading ----
+		async function loadFeed(refresh = false) {
+			if (isLoading) return;
+			isLoading = true;
+
+			if (refresh) {
+				cursor = null;
+				feedEl.innerHTML = "";
+				emptyStateEl.hidden = true;
+				loadMoreEl.hidden = true;
+			}
+
+			loadMoreBtn.disabled = true;
+			loadMoreBtn.textContent = "Loading...";
+			loadMoreEl.hidden = false;
+
+			try {
+				const url = new URL(FEED_ENDPOINT, location.origin);
+				url.searchParams.set("limit", "20");
+				if (activeFilter !== "all") url.searchParams.set("type", activeFilter);
+				if (cursor) url.searchParams.set("cursor", cursor);
+
+				const res = await fetch(url, { credentials: "include" });
+				const data = await res.json();
+
+				if (!res.ok) {
+					if (res.status === 401) {
+						location.href = "/login.html";
+						return;
+					}
+					throw new Error(data.error || "Failed to load feed");
+				}
+
+				if (data.posts.length === 0 && refresh) {
+					emptyStateEl.hidden = false;
+				}
+
+				data.posts.forEach(renderPost);
+				cursor = data.nextCursor;
+				loadMoreEl.hidden = !cursor;
+			} catch (err) {
+				console.error(err);
+				if (refresh) showMessage(composerMsgEl, "Could not load feed.", "error");
+			} finally {
+				isLoading = false;
+				loadMoreBtn.disabled = false;
+				loadMoreBtn.textContent = "Load more";
+			}
+		}
+
+		// ---- render a single post ----
+		function renderPost(post) {
+			if (document.getElementById("post-" + post.uid)) return; // dedupe
+
+			const li = document.createElement("li");
+			li.className = "feed-item";
+			li.id = "post-" + post.uid;
+			li.dataset.uid = post.uid;
+			li.dataset.kind = post.kind;
+			li.dataset.id = post.id;
+
+			const mediaHtml = post.kind !== "text" && post.mediaUrl
+				? '<a href="' + post.mediaUrl + '" target="_blank" rel="noopener" class="post-media">' +
+					(post.kind === "image"
+						? '<img src="' + post.mediaUrl + '" alt="Posted image" loading="lazy" />'
+						: '<video src="' + post.mediaUrl + '" controls preload="metadata"></video>') +
+				  '</a>'
+				: "";
+
+			const deleteBtn = post.author.id === currentUserId
+				? '<button class="delete-btn" data-kind="' + post.kind + '" data-id="' + post.id + '" title="Delete post">' +
+					'<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2">' +
+						'<polyline points="3 6 5 6 21 6"></polyline>' +
+						'<path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path>' +
+					'</svg>' +
+				  '</button>'
+				: "";
+
+			li.innerHTML = '<header class="post-header">' +
+				'<strong>' + escapeHtml(post.author.username) + '</strong>' +
+				'<time class="post-time" datetime="' + post.createdAt + '">' +
+					formatRelativeTime(post.createdAt) +
+				'</time>' +
+			'</header>' +
+			(post.body ? '<p class="post-body">' + escapeHtml(post.body) + '</p>' : '') +
+			mediaHtml +
+			'<footer class="post-footer">' +
+				deleteBtn +
+			'</footer>';
+
+			feedEl.appendChild(li);
+		}
+
+		function escapeHtml(s) {
+			return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+				.replace(/"/g, "&quot;").replace(/'/g, "&#039;");
+		}
+
+		function formatRelativeTime(iso) {
+			const diff = (Date.now() - new Date(iso).getTime()) / 1000;
+			if (diff < 60) return "just now";
+			if (diff < 3600) return Math.floor(diff / 60) + "m ago";
+			if (diff < 86400) return Math.floor(diff / 3600) + "h ago";
+			const d = new Date(iso);
+			return (d.getMonth() + 1) + "/" + d.getDate() + "/" + d.getFullYear();
+		}
+
+		// ---- delete handler (event delegation) ----
+		feedEl.addEventListener("click", async (e) => {
+			const btn = e.target.closest(".delete-btn");
+			if (!btn) return;
+
+			const kind = btn.dataset.kind;
+			const id = btn.dataset.id;
+
+			if (!confirm("Delete this post?")) return;
+
+			btn.disabled = true;
+			btn.innerHTML = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"></circle><path d="M12 6v6l4 2"></path></svg>';
+
+			try {
+				const res = await fetch("/api/posts/" + kind + "/" + id, {
+					method: "DELETE",
+					credentials: "include",
+				});
+				const data = await res.json();
+				if (!res.ok) throw new Error(data.error || "Delete failed");
+
+				const li = document.getElementById("post-" + kind + ":" + id);
+				if (li) li.remove();
+			} catch (err) {
+				alert(err.message || "Could not delete. Try again.");
+				btn.disabled = false;
+				btn.innerHTML = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"></polyline><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path></svg>';
+			}
+		});
+
+		// ---- load more ----
+		loadMoreBtn.addEventListener("click", () => loadFeed(false));
+
+		// ---- account menu (dropdown) ----
+		const storedUsername = localStorage.getItem("username") || "";
+		if (storedUsername) {
+			usernameLabel.textContent = "@" + storedUsername;
+		}
+
+		function setDropdown(open) {
+			userDropdown.hidden = !open;
+			userBtn.setAttribute("aria-expanded", open ? "true" : "false");
+		}
+
+		userBtn.addEventListener("click", (e) => {
+			e.stopPropagation();
+			setDropdown(userDropdown.hidden);
+		});
+
+		document.addEventListener("click", (e) => {
+			if (!e.target.closest(".user-menu")) {
+				setDropdown(false);
+			}
+		});
+
+		userDropdown.addEventListener("click", async (e) => {
+			const item = e.target.closest(".menu-item");
+			if (!item) return;
+			setDropdown(false);
+
+			if (item.dataset.action === "logout") {
+				await logout();
+			} else if (item.dataset.action === "delete") {
+				openDeleteModal();
+			}
+		});
+
+		async function logout() {
+			try {
+				await fetch("/api/logout", { method: "POST", credentials: "include" });
+			} finally {
+				clearSession();
+			}
+		}
+
+		function clearSession() {
+			localStorage.removeItem("userId");
+			localStorage.removeItem("username");
+			location.href = "/login.html";
+		}
+
+		// ---- delete account modal ----
+		function openDeleteModal() {
+			deleteErrorEl.textContent = "";
+			deletePasswordEl.value = "";
+			deleteUsernameEl.textContent = "@" + storedUsername;
+			deleteModal.hidden = false;
+			deletePasswordEl.focus();
+		}
+
+		function closeDeleteModal() {
+			deleteModal.hidden = true;
+		}
+
+		document.getElementById("delete-cancel").addEventListener("click", closeDeleteModal);
+		deleteModal.addEventListener("click", (e) => {
+			if (e.target === deleteModal) closeDeleteModal();
+		});
+
+		document.getElementById("delete-confirm").addEventListener("click", async () => {
+			const password = deletePasswordEl.value;
+			if (!password) {
+				deleteErrorEl.textContent = "Enter your password to confirm.";
+				return;
+			}
+			const confirmBtn = document.getElementById("delete-confirm");
+			confirmBtn.disabled = true;
+			confirmBtn.textContent = "Deleting...";
+			deleteErrorEl.textContent = "";
+
+			try {
+				const res = await fetch("/api/delete", {
+					method: "POST",
+					headers: { "Content-Type": "application/json" },
+					credentials: "include",
+					body: JSON.stringify({ username: storedUsername, password }),
+				});
+				const data = await res.json();
+				if (!res.ok) throw new Error(data.error || "Could not delete account.");
+				clearSession();
+			} catch (err) {
+				deleteErrorEl.textContent = err.message || "Could not delete account.";
+				confirmBtn.disabled = false;
+				confirmBtn.textContent = "Delete account";
+			}
+		});
+
+		// ---- initial load ----
+		if (!currentUserId) {
+			// no userId in localStorage -> not logged in
+			location.href = "/login.html";
+		} else {
+			loadFeed(true);
+		}
+	</script>
+</body>
+</html>
