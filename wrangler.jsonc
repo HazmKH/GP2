@@ -57,7 +57,7 @@
 	"hyperdrive": [
     {
       "binding": "HYPERDRIVE",
-      "id": "780824923dab4bbf8b894d5682b2b5cd"
+      "id": "<YOUR_HYPERDRIVE_ID>"
 
       // Optional. For local `wrangler dev` you can add your own connection
       // string here, but never commit a real password to GitHub:

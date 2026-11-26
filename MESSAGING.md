@@ -16,20 +16,47 @@ short-lived, encrypted relay used to move a message to the other person.
 
 ## Setup (one time)
 
-1. Apply `schema.sql` to the PostgreSQL database used by the `HYPERDRIVE`
-   binding (the same database that holds `accounts`, `sessions`, `texts`, …):
+1. Set up your own PostgreSQL database and Cloudflare Hyperdrive (see the
+   "Fresh setup" section below). The `wrangler.jsonc` Hyperdrive `id` must be
+   **your** Hyperdrive id, not one copied from someone else's repo.
+
+2. Apply `base-schema.sql` first (it recreates the original `accounts`,
+   `sessions`, `texts`, `images`, `videos` tables), then `schema.sql` (the
+   messaging tables):
 
    ```bash
+   psql "$DATABASE_URL" -f base-schema.sql
    psql "$DATABASE_URL" -f schema.sql
    ```
 
-   You can also paste the file into your Aiven / Postgres console. It is safe
-   to run more than once (`CREATE TABLE IF NOT EXISTS`).
+   You can also paste each file into your Aiven / Postgres SQL console. Both
+   are safe to run more than once (`CREATE TABLE IF NOT EXISTS`).
 
-2. Deploy or run the Worker as before (`npx wrangler dev` / `npx wrangler deploy`).
-   No binding changes were made, so `wrangler types` is not needed.
+3. Deploy or run the Worker as before (`npx wrangler dev` / `npx wrangler deploy`).
+   No binding *names* changed, so `wrangler types` is not needed.
 
-3. Run the tests with `npm test -- --run`.
+4. Run the tests with `npm test -- --run`.
+
+## Fresh setup (new database + Hyperdrive)
+
+If you cloned this repo from someone else, their database and Hyperdrive do
+not belong to you:
+
+1. Create a managed PostgreSQL service (for example **Aiven for PostgreSQL**)
+   and copy its connection string.
+2. In Cloudflare: **Workers & Pages → Hyperdrive → Create Hyperdrive**, paste
+   the connection string, and copy the generated **id**.
+3. Put that id in `wrangler.jsonc`:
+   ```jsonc
+   "hyperdrive": [{ "binding": "HYPERDRIVE", "id": "<YOUR_HYPERDRIVE_ID>" }]
+   ```
+   Replace `<YOUR_HYPERDRIVE_ID>` with the real id.
+4. Create an **R2 bucket** (the config expects the name `graduation-project`, or
+   change `bucket_name` in `wrangler.jsonc` to yours).
+5. Apply `base-schema.sql` and `schema.sql` to your database.
+6. For local `wrangler dev`, put the connection string in a gitignored
+   `.dev.vars` file as `DATABASE_URL=...`; the Worker falls back to it when the
+   Hyperdrive local connection string is not set.
 
 ## How it works
 
